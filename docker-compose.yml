@@ -482,6 +482,24 @@ services:
       - fdm-network
     restart: unless-stopped
 
+  techradar-fix-init:
+    image: postgres:15-alpine
+    container_name: techradar-fix-init
+    depends_on:
+      postgres:
+        condition: service_healthy
+    volumes:
+      - ./scripts/techradar-fix-v4.sql:/fix.sql:ro
+    environment:
+      PGPASSWORD: postgres
+    entrypoint: >
+      /bin/sh -c "
+      psql -h postgres -U postgres -d fdm_db -v ON_ERROR_STOP=1 -f /fix.sql
+      "
+    restart: "no"
+    networks:
+      - fdm-network
+
   techradar-backend:
     build:
       context: ./services/techradar-service
@@ -504,6 +522,8 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      techradar-fix-init:
+        condition: service_completed_successfully
     ports:
       - "8085:8080"
     networks:
