@@ -1,7 +1,7 @@
 
 DO $$
 DECLARE
-    v_checksum integer := 0;
+    v_checksum integer := -928066708;
 BEGIN
     IF NOT EXISTS (
         SELECT 1
