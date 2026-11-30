@@ -34,7 +34,9 @@
 | **Qdrant** | Векторное хранилище для `fdm-search` |
 | **MinIO** | S3-хранилище для `document-service` |
 | **Authentik** | OIDC-логин для frontend |
-| **Gateway** | Единая точка входа API |
+| **Gateway** | Единая точка входа API (JWT, demo-auth, MCP-секрет) |
+| **MCP Gateway (Unla)** | Прокси MCP-инструментов на FDM API через gateway |
+| **n8n** | Workflow-движок для `ai-chat` |
 | **Frontend** | UI BeeAtlas |
 
 Общие переменные окружения — в **`common.env`**.
@@ -49,9 +51,11 @@
 |-----|-----|----------------|
 | **Frontend (HTTP)** | http://localhost:3000 | через Authentik |
 | **Frontend (HTTPS через ingress)** | https://localhost:8443 | через Authentik |
-| **Authentik OIDC (HTTPS)** | https://localhost:9443 | — |
+| **Authentik OIDC (HTTPS через ingress)** | https://localhost:9443 | — |
 | **Authentik админка (HTTP)** | http://localhost:5000 | `akadmin` / `password` |
 | **Документация** | http://localhost:8097 | — |
+| **n8n** | http://localhost:5678 | мастер настройки при первом входе |
+| **MCP Gateway (Unla)** | http://localhost:18080 | `admin` / `secure-password` |
 
 После открытия фронта браузер редиректит на Authentik. Вход: **`akadmin` / `password`**.  
 В токене пользователь API — `defaultUser` (demo).
@@ -80,8 +84,10 @@
 | **Neo4j Bolt** | `bolt://localhost:7687` | `neo4j` / `password` | |
 | **MinIO Console (S3 UI)** | http://localhost:9001 | `minioadmin` / `minioadmin` | Смотреть бакеты |
 | **MinIO S3 API** | http://localhost:9000 | `minioadmin` / `minioadmin` | Бакет `document-service-documents` |
-| **Qdrant** | http://localhost:6333 | API key `qdrant` | Для search |
-| **MCP Gateway (Unla)** | http://localhost:18080 | — | |
+| **Qdrant HTTP** | http://localhost:6333 | API key `qdrant` | Для `fdm-search` |
+| **Qdrant gRPC** | `localhost:6334` | API key `qdrant` | |
+| **MCP Gateway UI** | http://localhost:18080 | `admin` / `secure-password` | Unla |
+| **Unla API server** | http://localhost:5234 | тот же логин | bootstrap MCP-конфигов |
 
 ### Полезные UI рядом
 
@@ -91,6 +97,7 @@
 | Structurizr backend OpenAPI | http://localhost:8086/docs | — |
 | project-backend OpenAPI | http://localhost:8101/swagger-ui.html | — |
 | solution-checker OpenAPI | http://localhost:8102/docs | — |
+| ai-chat OpenAPI | http://localhost:8103/docs | — |
 | Web IDE | http://localhost:8088 | пароль `my_secure_password` |
 
 Полная таблица портов микросервисов — [раздел 11](#11-порты-всех-сервисов).
@@ -132,17 +139,26 @@ docker compose -f docker-compose-run.yml up -d --force-recreate
 
 - `postgres` (`fdm-postgres`), `rabbitmq`, `redis`, `neo4j`, `qdrant`
 - `authentik-postgres`, `authentik-server`, `authentik-worker`
-- `document-service-minio`, `document-service-minio-init`
-- `ingress` — HTTPS: frontend `:8443`, Authentik `:9443`
-- `on-premises` — Structurizr On-Premises
-- `mcp-gateway`, `mcp-gateway-init` — MCP gateway (Unla)
-- `fdm-bpm-local-init` — одноразовая инициализация BPM URL в Postgres
+- `document-service-minio`, `document-service-minio-init` — бакет `document-service-documents`
+- `ingress` — HTTPS: frontend `:8443`, Authentik `:9443` (HTTP Authentik на `:5000`, отдельного `:5443` нет)
+- `on-premises`, `on-premises-init` — Structurizr On-Premises
+- `mcp-gateway`, `mcp-gateway-init` — Unla; конфиги слоёв в `unla/configs/mcp/`
+- Init-контейнеры (после успеха — **`Exited (0)`**, это норма):
+
+| Контейнер | Скрипт | Зачем |
+|-----------|--------|--------|
+| `techradar-fix-init` | `scripts/techradar-fix-v4.sql` | На старом стенде подменяет Flyway checksum **V4** и чистит внутренние bwiki `link`. На пустой БД — no-op. |
+| `fdm-bpm-fix-init` | `scripts/fdm-bpm-fix-v0002.sql` | Checksum **V0002** + `target_call` capability. На пустой БД — no-op. |
+| `fdm-bpm-local-init` | `scripts/fdm-bpm-local-urls.sql` | После healthy `fdm-bpm` прописывает локальные URL BPM. |
+| `mcp-gateway-init` | `unla/scripts/bootstrap-mcp.sh` | Импорт MCP-конфига в Unla. |
+| `document-service-minio-init` | — | Создаёт бакет MinIO. |
+| `on-premises-init` | — | Подготовка Structurizr On-Premises. |
 
 ### Java / Spring Boot
 
 | Сервис | Схема Postgres | Назначение |
 |--------|----------------|------------|
-| `gateway` | — | API Gateway, маршрутизация, demo-auth |
+| `gateway` | — | API Gateway: маршрутизация, demo-auth, JWT, MCP-секрет (`APP_MCP_TOKEN`) |
 | `fdm-auth-backend` | `user_auth` | Аутентификация и роли |
 | `capability-backend` | `capability` | Business / Tech Capability |
 | `products-service` | `product` | Продукты, контейнеры, операции |
@@ -167,8 +183,9 @@ docker compose -f docker-compose-run.yml up -d --force-recreate
 | `obs-dashboard` | Генерация Grafana E2E-дашбордов по CJ |
 | `solution-checker` | HLD Agent: анализ требований, BC/TC, публикация в Confluence |
 | `ai-chat` | Сессии AI-чата (метаданные + вызов n8n webhook) |
-| `n8n` | Workflow-движок для AI-чата |
-| `beeatlas-frontend` | Frontend |
+| `n8n` | Workflow-движок для AI-чата (схема Postgres `n8n`) |
+| `mcp-gateway` | Unla: MCP-слои BC/TC, CX, product, quality → HTTP на `gateway:8080` |
+| `beeatlas-frontend` | Frontend (`services/prospect-frontend`) |
 | `beeatlas-doc` | Документация |
 | `web-ide` | VS Code Server + C4 |
 
@@ -185,7 +202,7 @@ docker compose -f docker-compose-run.yml up -d --force-recreate
 | Docker Compose (v2) | 2.0+ |
 | Git | для submodules |
 
-Свободные порты (по умолчанию): **3000**, **5000**, **5433**, **5434**, **5672**, **5678**, **6333–6334**, **7474**, **7687**, **8080–8103**, **8443**, **9000–9001**, **9443**, **15672**, **18080**.
+Свободные порты (по умолчанию): **3000**, **5000**, **5234–5236**, **5433**, **5434**, **5672**, **5678**, **6333–6334**, **7474**, **7687**, **8080–8103**, **8443**, **9000–9001**, **9443**, **15672**, **18080**.
 
 ---
 
@@ -215,7 +232,8 @@ docker compose -f docker-compose-run.yml up -d
 docker compose up -d --build
 ```
 
-Дождитесь `healthy` у ключевых сервисов: `postgres`, `authentik-server`, `fdm-auth-backend`, `gateway`, `beeatlas-frontend`.
+Дождитесь `healthy` у ключевых сервисов: `postgres`, `authentik-server`, `fdm-auth-backend`, `gateway`, `beeatlas-frontend`, `techradar-backend`, `fdm-bpm`.  
+Init (`techradar-fix-init`, `fdm-bpm-fix-init`, `mcp-gateway-init`, …) после успеха — **`Exited (0)`**.
 
 ### 6.3 Проверка статуса
 
@@ -418,6 +436,23 @@ docker compose -f docker-compose-run.yml up -d gateway
 ```
 
 Frontend менять не нужно: при `FLAG_IS_DEMO_STAND=true` он уже отправляет Bearer-токен Authentik.
+
+### MCP через gateway
+
+Unla (`mcp-gateway`) копирует клиентский `Authorization` на FDM gateway. На локальном стенде по умолчанию `DEMO_AUTH=true` — ветка MCP **не выполняется**, запросы идут как demo-пользователь.
+
+Чтобы проверять MCP-секрет, на gateway нужно `DEMO_AUTH: 'false'` и задать `APP_MCP_TOKEN` (в `environment` сервиса `gateway` или в `common.env`). Сейчас в compose секрет **не задан**.
+
+| Способ | Заголовок | Формат |
+|--------|-----------|--------|
+| Служебный MCP | `MCP-Authorization` | сырое значение = `APP_MCP_TOKEN`, **без** `Bearer` |
+| Служебный MCP | `Authorization` | секрет **с** `Bearer` или **без** |
+| Пользователь IdP | `Authorization` | только `Bearer <jwt>` |
+
+Совпадение с `APP_MCP_TOKEN` → пользователь `mcp@default.local` (роль ADMINISTRATOR). Совпадение с JWT → обычный пользователь IdP, не MCP-identity. Значение токена в логи не пишется.
+
+Конфиги слоёв: `unla/configs/mcp/` (`capability-layer`, `business-capability-layer`, `cx-layer`, `fdm-application-product`, `application-quality-layer`).
+
 ### `common.env`
 
 Общие настройки Java-сервисов: Postgres, RabbitMQ, Neo4j, Redis, URL интеграций, S3 (`AWS_S3_*` → MinIO).
@@ -429,6 +464,7 @@ Frontend менять не нужно: при `FLAG_IS_DEMO_STAND=true` он у�
 | Neo4j | `bolt://neo4j:7687`, `neo4j`/`password` |
 | MinIO/S3 | `AWS_S3_ACCESS_KEY=minioadmin`, `AWS_S3_SECRET_KEY=minioadmin` |
 | Authentik (внутри сети) | `INTEGRATION_AUTHENTIC_AUTH_URL=http://authentik-server:9000` |
+| MCP gateway | `APP_MCP_TOKEN` — секрет для MCP; в `common.env` по умолчанию нет |
 | LLM (fdm-search, solution-checker) | `LLM_API_URL`, `LLM_MODEL`, `LLM_API_KEY` |
 | solution-checker → Gateway | `BEEATLAS_API_URL=http://gateway:8080`, `BEEATLAS_API_KEY` / `BEEATLAS_API_SECRET` (на demo-стенде заглушки, HMAC не проверяется) |
 | ai-chat / n8n | `CHAT_DB_*`, `CHAT_N8N_BASE_URL=http://n8n:5678`, `CHAT_N8N_CHAT_WEBHOOK_PATH` |
@@ -448,6 +484,11 @@ docker compose -f docker-compose-run.yml down -v
 docker compose -f docker-compose-run.yml logs -f gateway
 docker compose -f docker-compose-run.yml logs -f authentik-worker
 
+# одноразовые init (успех = Exited (0) и NOTICE в логе)
+docker logs techradar-fix-init
+docker logs fdm-bpm-fix-init
+docker logs mcp-gateway-init
+
 # перезапуск одного сервиса
 docker compose -f docker-compose-run.yml restart capability-backend
 ```
@@ -463,9 +504,8 @@ docker compose -f docker-compose-run.yml restart capability-backend
 | **Ingress → Frontend** | https://localhost:8443 | SSL nginx |
 | **Ingress → Authentik** | https://localhost:9443 | SSL nginx |
 | **Frontend** | http://localhost:3000 | напрямую |
-| **Gateway** | http://localhost:8080 | основной API |
+| **Gateway** | http://localhost:8080 | основной API; в compose также `:8090` и `:10260` |
 | **Authentik UI** | http://localhost:5000 | админка / OIDC HTTP |
-| **Authentik HTTPS (напрямую)** | https://localhost:5443 | без ingress |
 | **beeatlas-doc** | http://localhost:8097 | |
 | **fdm-auth-backend** | http://localhost:8081 | |
 | **capability-backend** | http://localhost:8082 | |
@@ -495,10 +535,14 @@ docker compose -f docker-compose-run.yml restart capability-backend
 | **RabbitMQ UI** | http://localhost:15672 | `guest`/`guest` |
 | **Neo4j Browser** | http://localhost:7474 | `neo4j`/`password` |
 | **Neo4j Bolt** | bolt://localhost:7687 | |
-| **Qdrant** | http://localhost:6333 | API key `qdrant` |
+| **Qdrant HTTP** | http://localhost:6333 | API key `qdrant` |
+| **Qdrant gRPC** | localhost:6334 | |
 | **MinIO API** | http://localhost:9000 | `minioadmin`/`minioadmin` |
 | **MinIO Console** | http://localhost:9001 | бакет `document-service-documents` |
-| **MCP Gateway** | http://localhost:18080 | Unla |
+| **MCP Gateway (Unla UI)** | http://localhost:18080 | `admin` / `secure-password` |
+| **Unla API server** | http://localhost:5234 | bootstrap / OpenAPI Unla |
+| **Unla MCP runtime** | localhost:5235 | |
+| **Unla extra** | localhost:5236 | |
 
 Порты можно переопределять через `*_SERVICE_PORT` / `DOCUMENT_MINIO_*_PORT` в compose (`PROJECT_BACKEND_SERVICE_PORT`, `SOLUTION_CHECKER_SERVICE_PORT` и т.д.).
 
@@ -519,6 +563,7 @@ docker compose -f docker-compose-run.yml restart capability-backend
 |------|--------|
 | **Grafana** | В compose нет Grafana; `obs-dashboard` без реального Grafana ограничен |
 | **GHCR `:latest`** | Кэшируется локально — делайте `pull` перед `up` |
+| **Flyway checksum** | Правка уже применённых миграций — через `techradar-fix-init` / `fdm-bpm-fix-init`. Число в SQL — checksum **нового** файла. Для `docker-compose-run.yml` оно должно совпадать с V4/V0002 **в GHCR-образе**. |
 | **Authentik blueprint** | При ошибке YAML / «нет приложений» — `docker restart authentik-worker` |
 | **init-schemas.sql** | Только при первом создании volume Postgres |
 | **RabbitMQ definitions** | На старом volume новые очереди из JSON могут не подтянуться |
@@ -526,6 +571,7 @@ docker compose -f docker-compose-run.yml restart capability-backend
 | **Внешние интеграции** | Часть URL в `common.env` — mock, сервисов в compose нет |
 | **LLM_API_KEY** | `fdm-search` и `solution-checker` без реального ключа стартуют, но эмбеддинги / анализ требований не работают |
 | **solution-checker HMAC** | `BEEATLAS_API_KEY` / `SECRET` — заглушки; на стенде `DEMO_AUTH=true`, gateway HMAC не проверяет |
+| **MCP на demo-стенде** | При `DEMO_AUTH=true` gateway не сверяет MCP-секрет. Для проверки MCP: `DEMO_AUTH=false` и `APP_MCP_TOKEN`. |
 
 ---
 
@@ -544,6 +590,8 @@ docker compose -f docker-compose-run.yml restart capability-backend
 | UI | https://localhost:8443 или http://localhost:3000 |
 | Логин | `akadmin` / `password` |
 | API | http://localhost:8080 |
+| MCP (Unla) | http://localhost:18080 → `admin` / `secure-password` |
+| n8n | http://localhost:5678 |
 | S3 (MinIO) | http://localhost:9001 → `minioadmin` / `minioadmin` |
 | Очереди | http://localhost:15672 → `guest` / `guest` |
 | Остановка | `docker compose -f docker-compose-run.yml down` |
