@@ -83,3 +83,7 @@
 	path = services/ai-chat
 	url = https://github.com/tech-beeline/beeatlas-ai-chat-service.git
 	branch = main
+[submodule "services/arch-discovery"]
+	path = services/arch-discovery
+	url = https://github.com/tech-beeline/beeatlas-arch-discovery.git
+	branch = main
