@@ -1079,6 +1079,38 @@ services:
       - fdm-network
     restart: unless-stopped
 
+  arch-discovery:
+    build:
+      context: ./services/arch-discovery
+      dockerfile: Dockerfile
+    container_name: arch-discovery
+    depends_on:
+      postgres:
+        condition: service_healthy
+    env_file:
+      - ./common.env
+    environment:
+      DATA_DIR: /data
+      LOG_LEVEL: ${ARCH_DISCOVERY_LOG_LEVEL:-INFO}
+      CORS_ORIGINS: '["http://localhost:5173","https://localhost:8443"]'
+    volumes:
+      - arch-discovery-data:/data
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    healthcheck:
+      test: [ "CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://localhost:8080/health', timeout=3).status == 200 else 1)" ]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 60s
+    ports:
+      - "${ARCH_DISCOVERY_SERVICE_PORT:-8104}:8080"
+    networks:
+      - fdm-network
+    restart: unless-stopped
+
   web-ide:
     build:
       context: ./web-ide
@@ -1117,3 +1149,4 @@ volumes:
   authentik-postgres-data:
   qdrant-data:
   n8n-data:
+  arch-discovery-data:

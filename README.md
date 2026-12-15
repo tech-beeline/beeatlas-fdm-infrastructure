@@ -98,6 +98,7 @@
 | project-backend OpenAPI | http://localhost:8101/swagger-ui.html | — |
 | solution-checker OpenAPI | http://localhost:8102/docs | — |
 | ai-chat OpenAPI | http://localhost:8103/docs | — |
+| arch-discovery OpenAPI | http://localhost:8104/docs | — |
 | Web IDE | http://localhost:8088 | пароль `my_secure_password` |
 
 Полная таблица портов микросервисов — [раздел 11](#11-порты-всех-сервисов).
@@ -183,6 +184,7 @@ docker compose -f docker-compose-run.yml up -d --force-recreate
 | `obs-dashboard` | Генерация Grafana E2E-дашбордов по CJ |
 | `solution-checker` | HLD Agent: анализ требований, BC/TC, публикация в Confluence |
 | `ai-chat` | Сессии AI-чата (метаданные + вызов n8n webhook) |
+| `arch-discovery` | Автоматический анализ репозиториев: технологии, API, модель данных, деплой |
 | `n8n` | Workflow-движок для AI-чата (схема Postgres `n8n`) |
 | `mcp-gateway` | Unla: MCP-слои BC/TC, CX, product, quality → HTTP на `gateway:8080` |
 | `beeatlas-frontend` | Frontend (`services/prospect-frontend`) |
@@ -284,6 +286,7 @@ curl -s -o /dev/null -w "%{http_code}\n" http://localhost:5000/application/o/bee
 | `services/project-backend` | beeatlas-project-backend |
 | `services/solution-checker-backend` | beeatlas-solution-checker-backend |
 | `services/ai-chat` | beeatlas-ai-chat-service |
+| `services/arch-discovery` | beeatlas-arch-discovery |
 
 Typical workflow:
 
@@ -468,6 +471,7 @@ Unla (`mcp-gateway`) копирует клиентский `Authorization` на 
 | LLM (fdm-search, solution-checker) | `LLM_API_URL`, `LLM_MODEL`, `LLM_API_KEY` |
 | solution-checker → Gateway | `BEEATLAS_API_URL=http://gateway:8080`, `BEEATLAS_API_KEY` / `BEEATLAS_API_SECRET` (на demo-стенде заглушки, HMAC не проверяется) |
 | ai-chat / n8n | `CHAT_DB_*`, `CHAT_N8N_BASE_URL=http://n8n:5678`, `CHAT_N8N_CHAT_WEBHOOK_PATH` |
+| arch-discovery | `DATABASE_URL`, `TOKEN_ENCRYPTION_KEY`, `GITLAB_URL` / `GITLAB_TOKEN`, `CLONE_TIMEOUT`, `ANALYZER_TIMEOUT`, `KEEP_REPOS` |
 
 ---
 
@@ -528,6 +532,7 @@ docker compose -f docker-compose-run.yml restart capability-backend
 | **project-backend** | http://localhost:8101 | |
 | **solution-checker** | http://localhost:8102 | |
 | **ai-chat** | http://localhost:8103 | Swagger `/docs` |
+| **arch-discovery** | http://localhost:8104 | Swagger `/docs` |
 | **n8n** | http://localhost:5678 | UI workflow; webhook для `ai-chat` |
 | **PostgreSQL** | localhost:5433 | `postgres`/`postgres`, `fdm_db` |
 | **Authentik Postgres** | localhost:5434 | `authentik`/`authentik` |
